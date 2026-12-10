@@ -7,7 +7,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 app = Flask(__name__)
 
-# আপনার সংগৃহীত আসল API লিংকসমূহ
+# পূর্ণাঙ্গ API এন্ডপয়েন্ট লিংকসমূহ
 BALANCE_URL = "https://alaapcloud.gov.bd"
 MINUTE_URL = "https://alaapcloud.gov.bd"
 PARTNER_ID = 1788
