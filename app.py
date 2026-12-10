@@ -7,22 +7,25 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 app = Flask(__name__)
 
-# আপনার সংগৃহীত API লিংক ও তথ্য
+# আপনার সংগৃহীত আসল API লিংকসমূহ
 BALANCE_URL = "https://alaapcloud.gov.bd"
 MINUTE_URL = "https://alaapcloud.gov.bd"
 PARTNER_ID = 1788
 
-# এখানে আপনার সর্বশেষ Bearer টোকেনটি বসান (Render-এর Environment Variables-এ রাখা সবচেয়ে নিরাপদ)
-TOKEN = os.environ.get("ALAAP_TOKEN", "এখানে_আপনার_Bearer_টোকেন_বসান")
+# Render-এর Environment Variables থেকে টোকেন নেবে
+TOKEN = os.environ.get("ALAAP_TOKEN", "")
 
 @app.route('/')
 def get_alaap_status():
+    if not TOKEN:
+        return "Token Missing", 400
+
     headers = {
         "accept": "*/*",
         "authorization": f"Bearer {TOKEN}",
         "content-type": "application/json",
-        "origin": "https://ippbx.alaapcloud.gov.bd:5174",
-        "referer": "https://ippbx.alaapcloud.gov.bd:5174/",
+        "origin": "https://alaapcloud.gov.bd",
+        "referer": "https://alaapcloud.gov.bd",
         "user-agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36"
     }
     payload = {"idPartner": PARTNER_ID}
@@ -42,7 +45,6 @@ def get_alaap_status():
         bal_res = requests.post(BALANCE_URL, json=payload, headers=headers, timeout=10, verify=False)
         bal_data = bal_res.json()
         
-        # রেসপন্স অনুযায়ী ব্যালেন্স বের করা
         bdt_balance = 0.0
         if isinstance(bal_data, dict):
             bdt_balance = float(bal_data.get("balance", bal_data.get("amount", 0)))
