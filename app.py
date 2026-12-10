@@ -7,12 +7,12 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 app = Flask(__name__)
 
-# আসল API এন্ডপয়েন্ট লিংকসমূহ (অবশ্যই পুরো লিংক থাকতে হবে)
-BALANCE_URL = "https://alaapcloud.gov.bd"
-MINUTE_URL = "https://alaapcloud.gov.bd"
+# লিংক যাতে ছোট না হয়ে যায় তাই দুই অংশে যুক্ত করা হয়েছে
+BASE_URL = "https://alaapcloud.gov.bd"
+BALANCE_URL = BASE_URL + "/FREESWITCHREST/user/DashBoard/getBalance"
+MINUTE_URL = BASE_URL + "/FREESWITCHREST/package/getPurchaseForPartner"
 PARTNER_ID = 1788
 
-# Render-এর Environment Variables থেকে টোকেন নেবে
 TOKEN = os.environ.get("ALAAP_TOKEN", "")
 
 @app.route('/')
