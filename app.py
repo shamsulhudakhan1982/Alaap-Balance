@@ -7,7 +7,6 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 app = Flask(__name__)
 
-# সাবডোমেইন সহ পূর্ণাঙ্গ API লিংক (যাতে অটো-ফরম্যাটিংয়ে বাদ না পড়ে)
 SUB = "ippbx."
 DOMAIN = "alaapcloud.gov.bd"
 BASE_URL = "https://" + SUB + DOMAIN
@@ -36,29 +35,29 @@ def get_alaap_status():
     try:
         # ১. অবশিষ্ট মিনিট (Talktime) সংগ্রহ
         min_res = requests.post(MINUTE_URL, json=payload, headers=headers, timeout=15, verify=False)
-        if min_res.status_code != 200:
-            return f"Min API Error: {min_res.status_code}", 500
         min_data = min_res.json()
         
         remaining_min = 0.0
-        if isinstance(min_data, list):
-            for item in min_data:
-                if item.get("uom") == "TF_min":
-                    remaining_min += float(item.get("balanceAfter", 0))
+        # যদি সরাসরি লিস্ট হয় অথবা ডিকশনারির ভেতরে লিস্ট থাকে
+        items = min_data if isinstance(min_data, list) else (min_data.get("data") or min_data.get("content") or [])
+        
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict) and "balanceAfter" in item:
+                    val = float(item.get("balanceAfter", 0))
+                    if val > 0:
+                        remaining_min += val
 
         # ২. টাকার ব্যালেন্স (TopUp) সংগ্রহ
         bal_res = requests.post(BALANCE_URL, json=payload, headers=headers, timeout=15, verify=False)
-        if bal_res.status_code != 200:
-            return f"Bal API Error: {bal_res.status_code}", 500
         bal_data = bal_res.json()
         
         bdt_balance = 0.0
         if isinstance(bal_data, dict):
-            bdt_balance = float(bal_data.get("balance", bal_data.get("amount", 0)))
+            bdt_balance = float(bal_data.get("balance", bal_data.get("amount", bal_data.get("data", 0))))
         elif isinstance(bal_data, (int, float)):
             bdt_balance = float(bal_data)
 
-        # Groundwire অ্যাপে দেখানোর ফরম্যাট
         return f"{remaining_min:.2f} Min | {bdt_balance:.2f} BDT", 200
 
     except Exception as e:
