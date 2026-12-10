@@ -1,6 +1,5 @@
 import os
-import json
-from flask import Flask
+from flask import Flask, Response
 import requests
 import urllib3
 
@@ -28,7 +27,6 @@ def get_headers():
         "user-agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36"
     }
 
-# JSON-এর যেকোনো স্তর থেকে নির্দিষ্ট কী (key) খোঁজার ফাংশন
 def find_values(obj, key):
     results = []
     if isinstance(obj, dict):
@@ -45,14 +43,14 @@ def find_values(obj, key):
 @app.route('/')
 def get_alaap_status():
     if not TOKEN:
-        return "Token Missing", 400
+        xml_err = '<?xml version="1.0" encoding="utf-8"?><response><error>1</error><balanceString>Token Missing</balanceString></response>'
+        return Response(xml_err, mimetype='text/xml')
 
     payload = {"idPartner": PARTNER_ID}
     try:
         min_res = requests.post(MINUTE_URL, json=payload, headers=get_headers(), timeout=15, verify=False)
         min_data = min_res.json()
         
-        # যেকোনো নেস্টেড স্তর থেকে balanceAfter খুঁজে যোগ করা
         mins = find_values(min_data, "balanceAfter")
         remaining_min = sum(m for m in mins if m > 0)
 
@@ -65,17 +63,13 @@ def get_alaap_status():
         elif isinstance(bal_data, (int, float)):
             bdt_balance = float(bal_data)
 
-        return f"{remaining_min:.2f} Min | {bdt_balance:.2f} BDT", 200
-    except Exception as e:
-        return f"Error: {str(e)}", 500
+        status_text = f"{remaining_min:.2f} Min | {bdt_balance:.2f} BDT"
+        xml_output = f'<?xml version="1.0" encoding="utf-8"?><response><error>0</error><balanceString>{status_text}</balanceString></response>'
+        return Response(xml_output, mimetype='text/xml')
 
-# আসল API রেসপন্স দেখার জন্য ডিবাগ রুট
-@app.route('/debug')
-def debug_data():
-    payload = {"idPartner": PARTNER_ID}
-    min_res = requests.post(MINUTE_URL, json=payload, headers=get_headers(), timeout=15, verify=False)
-    bal_res = requests.post(BALANCE_URL, json=payload, headers=get_headers(), timeout=15, verify=False)
-    return f"MIN_DATA:\n{min_res.text}\n\nBAL_DATA:\n{bal_res.text}", 200
+    except Exception as e:
+        xml_err = '<?xml version="1.0" encoding="utf-8"?><response><error>1</error><balanceString>Error</balanceString></response>'
+        return Response(xml_err, mimetype='text/xml')
 
 if __name__ == '__main__':
     port = int(os.environ.get("PORT", 5000))
