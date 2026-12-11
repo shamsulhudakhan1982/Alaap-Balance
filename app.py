@@ -161,4 +161,44 @@ def get_alaap_status():
             json=payload,
             headers=get_headers(token),
             timeout=15,
-            
+            verify=False
+        )
+        bal_data = bal_res.json()
+
+        bdt_balance = 0.0
+        if isinstance(bal_data, (int, float)):
+            bdt_balance = float(bal_data)
+        else:
+            candidate_keys = [
+                "topUpBalance",
+                "topupBalance",
+                "top_up_balance",
+                "balance",
+                "amount",
+                "walletBalance",
+                "credit"
+            ]
+            for key in candidate_keys:
+                vals = find_values(bal_data, key)
+                if vals:
+                    bdt_balance = vals[0]
+                    break
+
+        validity_text = format_validity(min_data) or format_validity(bal_data)
+
+        if validity_text:
+            status_text = f"{remaining_min:.2f} Min | {bdt_balance:.2f} BDT | {validity_text}"
+        else:
+            status_text = f"{remaining_min:.2f} Min | {bdt_balance:.2f} BDT"
+
+        xml_output = f'<?xml version="1.0" encoding="utf-8"?><response><error>0</error><balanceString>{status_text}</balanceString></response>'
+        return Response(xml_output, mimetype='text/xml')
+
+    except Exception:
+        xml_err = '<?xml version="1.0" encoding="utf-8"?><response><error>1</error><balanceString>Error</balanceString></response>'
+        return Response(xml_err, mimetype='text/xml')
+
+
+if __name__ == '__main__':
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host='0.0.0.0', port=port)
