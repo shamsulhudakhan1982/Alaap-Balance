@@ -22,6 +22,7 @@ PASSWORD = os.environ.get("ALAAP_PASSWORD", "").strip()
 
 cached_token = {"token": None, "expiry": 0}
 
+
 def get_valid_token(force_refresh=False):
     now = time.time()
     if not force_refresh and cached_token["token"] and now < cached_token["expiry"]:
@@ -34,13 +35,20 @@ def get_valid_token(force_refresh=False):
         "Referer": "https://" + AUTH_DOMAIN + "/en/login",
         "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36"
     }
-    res = requests.post(LOGIN_URL, json={"email": EMAIL, "password": PASSWORD}, headers=login_headers, timeout=15, verify=False)
+    res = requests.post(
+        LOGIN_URL,
+        json={"email": EMAIL, "password": PASSWORD},
+        headers=login_headers,
+        timeout=15,
+        verify=False
+    )
     data = res.json()
     token = data.get("token")
     if token:
         cached_token["token"] = token
         cached_token["expiry"] = now + (23 * 3600)
     return token
+
 
 def get_headers(token):
     return {
@@ -52,18 +60,24 @@ def get_headers(token):
         "user-agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36"
     }
 
+
 def find_values(obj, key):
     results = []
     if isinstance(obj, dict):
         for k, v in obj.items():
             if k == key and v is not None:
-                results.append(float(v))
+                try:
+                    cleaned = str(v).replace("৳", "").replace("BDT", "").replace(",", "").strip()
+                    results.append(float(cleaned))
+                except ValueError:
+                    pass
             else:
                 results.extend(find_values(v, key))
     elif isinstance(obj, list):
         for item in obj:
             results.extend(find_values(item, key))
     return results
+
 
 @app.route('/')
 def get_alaap_status():
@@ -77,35 +91,66 @@ def get_alaap_status():
         if not token:
             raise Exception("Login Failed")
 
-        min_res = requests.post(MINUTE_URL, json=payload, headers=get_headers(token), timeout=15, verify=False)
-        
+        min_res = requests.post(
+            MINUTE_URL,
+            json=payload,
+            headers=get_headers(token),
+            timeout=15,
+            verify=False
+        )
+
         if min_res.status_code != 200:
             token = get_valid_token(force_refresh=True)
-            min_res = requests.post(MINUTE_URL, json=payload, headers=get_headers(token), timeout=15, verify=False)
+            min_res = requests.post(
+                MINUTE_URL,
+                json=payload,
+                headers=get_headers(token),
+                timeout=15,
+                verify=False
+            )
 
         min_data = min_res.json()
         mins = find_values(min_data, "balanceAfter")
-        
-        # সবগুলো যোগ না করে মূল প্যাকেজের মানটি (সর্বোচ্চ বা প্রথম) নেওয়া
+
         valid_mins = [m for m in mins if m > 0]
         remaining_min = max(valid_mins) if valid_mins else 0.0
 
-        bal_res = requests.post(BALANCE_URL, json=payload, headers=get_headers(token), timeout=15, verify=False)
+        bal_res = requests.post(
+            BALANCE_URL,
+            json=payload,
+            headers=get_headers(token),
+            timeout=15,
+            verify=False
+        )
         bal_data = bal_res.json()
-        
+
         bdt_balance = 0.0
-        if isinstance(bal_data, dict):
-            bdt_balance = float(bal_data.get("balance", bal_data.get("amount", 0)) or 0)
-        elif isinstance(bal_data, (int, float)):
+        if isinstance(bal_data, (int, float)):
             bdt_balance = float(bal_data)
+        else:
+            candidate_keys = [
+                "topUpBalance",
+                "topupBalance",
+                "top_up_balance",
+                "balance",
+                "amount",
+                "walletBalance",
+                "credit"
+            ]
+            for key in candidate_keys:
+                vals = find_values(bal_data, key)
+                if vals:
+                    bdt_balance = vals[0]
+                    break
 
         status_text = f"{remaining_min:.2f} Min | {bdt_balance:.2f} BDT"
         xml_output = f'<?xml version="1.0" encoding="utf-8"?><response><error>0</error><balanceString>{status_text}</balanceString></response>'
         return Response(xml_output, mimetype='text/xml')
 
-    except Exception as e:
+    except Exception:
         xml_err = '<?xml version="1.0" encoding="utf-8"?><response><error>1</error><balanceString>Error</balanceString></response>'
         return Response(xml_err, mimetype='text/xml')
+
 
 if __name__ == '__main__':
     port = int(os.environ.get("PORT", 5000))
