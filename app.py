@@ -8,7 +8,6 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 app = Flask(__name__)
 
-# API লিংকসমূহ
 AUTH_DOMAIN = "www.alaapcloud.gov.bd"
 LOGIN_URL = "https://" + AUTH_DOMAIN + "/AUTHENTICATION/auth/login"
 
@@ -18,7 +17,6 @@ MINUTE_URL = "https://" + PBX_DOMAIN + "/FREESWITCHREST/package/getPurchaseForPa
 
 PARTNER_ID = 1788
 
-# Render-এর Environment Variables থেকে ইমেইল ও পাসওয়ার্ড নেবে
 EMAIL = os.environ.get("ALAAP_EMAIL", "").strip()
 PASSWORD = os.environ.get("ALAAP_PASSWORD", "").strip()
 
@@ -81,7 +79,7 @@ def get_alaap_status():
 
         min_res = requests.post(MINUTE_URL, json=payload, headers=get_headers(token), timeout=15, verify=False)
         
-        if min_res.status_code in:
+        if min_res.status_code != 200:
             token = get_valid_token(force_refresh=True)
             min_res = requests.post(MINUTE_URL, json=payload, headers=get_headers(token), timeout=15, verify=False)
 
