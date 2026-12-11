@@ -52,18 +52,28 @@ def get_headers(token):
         "user-agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36"
     }
 
-def find_values(obj, key):
-    results = []
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            if k == key and v is not None:
-                results.append(float(v))
-            else:
-                results.extend(find_values(v, key))
-    elif isinstance(obj, list):
-        for item in obj:
-            results.extend(find_values(item, key))
-    return results
+def extract_active_minutes(obj):
+    # লিস্ট আকারে প্যাকেজগুলো থাকলে কেবল ACTIVE বা সর্বশেষ প্যাকেজটি নেওয়া
+    items = obj if isinstance(obj, list) else (obj.get("data") or obj.get("content") or [])
+    if isinstance(items, list):
+        active_total = 0.0
+        found_active = False
+        for item in items:
+            if isinstance(item, dict) and item.get("uom") == "TF_min":
+                status = str(item.get("status", "")).upper()
+                val = float(item.get("balanceAfter", 0) or 0)
+                if status == "ACTIVE":
+                    active_total += val
+                    found_active = True
+        if found_active:
+            return active_total
+        # যদি status ফিল্ড না থাকে, তবে প্রথম (সর্বশেষ কেনা) TF_min প্যাকেজটি নেওয়া
+        for item in items:
+            if isinstance(item, dict) and item.get("uom") == "TF_min":
+                val = float(item.get("balanceAfter", 0) or 0)
+                if val > 0:
+                    return val
+    return 0.0
 
 @app.route('/')
 def get_alaap_status():
@@ -84,8 +94,7 @@ def get_alaap_status():
             min_res = requests.post(MINUTE_URL, json=payload, headers=get_headers(token), timeout=15, verify=False)
 
         min_data = min_res.json()
-        mins = find_values(min_data, "balanceAfter")
-        remaining_min = sum(m for m in mins if m > 0)
+        remaining_min = extract_active_minutes(min_data)
 
         bal_res = requests.post(BALANCE_URL, json=payload, headers=get_headers(token), timeout=15, verify=False)
         bal_data = bal_res.json()
