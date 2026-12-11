@@ -1,4 +1,5 @@
 import os
+import time
 from flask import Flask, Response
 import requests
 import urllib3
@@ -7,23 +8,49 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 app = Flask(__name__)
 
-SUB = "ippbx."
-DOMAIN = "alaapcloud.gov.bd"
-BASE_URL = "https://" + SUB + DOMAIN
+# API লিংকসমূহ
+AUTH_DOMAIN = "www.alaapcloud.gov.bd"
+LOGIN_URL = "https://" + AUTH_DOMAIN + "/AUTHENTICATION/auth/login"
 
-BALANCE_URL = BASE_URL + "/FREESWITCHREST/user/DashBoard/getBalance"
-MINUTE_URL = BASE_URL + "/FREESWITCHREST/package/getPurchaseForPartner"
+PBX_DOMAIN = "ippbx.alaapcloud.gov.bd"
+BALANCE_URL = "https://" + PBX_DOMAIN + "/FREESWITCHREST/user/DashBoard/getBalance"
+MINUTE_URL = "https://" + PBX_DOMAIN + "/FREESWITCHREST/package/getPurchaseForPartner"
+
 PARTNER_ID = 1788
 
-TOKEN = os.environ.get("ALAAP_TOKEN", "").strip()
+# Render-এর Environment Variables থেকে ইমেইল ও পাসওয়ার্ড নেবে
+EMAIL = os.environ.get("ALAAP_EMAIL", "").strip()
+PASSWORD = os.environ.get("ALAAP_PASSWORD", "").strip()
 
-def get_headers():
+cached_token = {"token": None, "expiry": 0}
+
+def get_valid_token(force_refresh=False):
+    now = time.time()
+    if not force_refresh and cached_token["token"] and now < cached_token["expiry"]:
+        return cached_token["token"]
+
+    login_headers = {
+        "Accept": "application/json, text/plain, */*",
+        "Content-Type": "application/json",
+        "Origin": "https://" + AUTH_DOMAIN,
+        "Referer": "https://" + AUTH_DOMAIN + "/en/login",
+        "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36"
+    }
+    res = requests.post(LOGIN_URL, json={"email": EMAIL, "password": PASSWORD}, headers=login_headers, timeout=15, verify=False)
+    data = res.json()
+    token = data.get("token")
+    if token:
+        cached_token["token"] = token
+        cached_token["expiry"] = now + (23 * 3600)
+    return token
+
+def get_headers(token):
     return {
         "accept": "*/*",
-        "authorization": f"Bearer {TOKEN}",
+        "authorization": f"Bearer {token}",
         "content-type": "application/json",
-        "origin": "https://" + SUB + DOMAIN + ":5174",
-        "referer": "https://" + SUB + DOMAIN + ":5174/",
+        "origin": "https://" + PBX_DOMAIN + ":5174",
+        "referer": "https://" + PBX_DOMAIN + ":5174/",
         "user-agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36"
     }
 
@@ -42,19 +69,27 @@ def find_values(obj, key):
 
 @app.route('/')
 def get_alaap_status():
-    if not TOKEN:
-        xml_err = '<?xml version="1.0" encoding="utf-8"?><response><error>1</error><balanceString>Token Missing</balanceString></response>'
+    if not EMAIL or not PASSWORD:
+        xml_err = '<?xml version="1.0" encoding="utf-8"?><response><error>1</error><balanceString>Credentials Missing</balanceString></response>'
         return Response(xml_err, mimetype='text/xml')
 
     payload = {"idPartner": PARTNER_ID}
     try:
-        min_res = requests.post(MINUTE_URL, json=payload, headers=get_headers(), timeout=15, verify=False)
-        min_data = min_res.json()
+        token = get_valid_token()
+        if not token:
+            raise Exception("Login Failed")
+
+        min_res = requests.post(MINUTE_URL, json=payload, headers=get_headers(token), timeout=15, verify=False)
         
+        if min_res.status_code in:
+            token = get_valid_token(force_refresh=True)
+            min_res = requests.post(MINUTE_URL, json=payload, headers=get_headers(token), timeout=15, verify=False)
+
+        min_data = min_res.json()
         mins = find_values(min_data, "balanceAfter")
         remaining_min = sum(m for m in mins if m > 0)
 
-        bal_res = requests.post(BALANCE_URL, json=payload, headers=get_headers(), timeout=15, verify=False)
+        bal_res = requests.post(BALANCE_URL, json=payload, headers=get_headers(token), timeout=15, verify=False)
         bal_data = bal_res.json()
         
         bdt_balance = 0.0
