@@ -1,5 +1,6 @@
 import os
 import time
+from datetime import datetime, timezone
 from flask import Flask, Response
 import requests
 import urllib3
@@ -79,6 +80,46 @@ def find_values(obj, key):
     return results
 
 
+def find_raw_values(obj, keys):
+    results = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in keys and v is not None:
+                results.append(v)
+            else:
+                results.extend(find_raw_values(v, keys))
+    elif isinstance(obj, list):
+        for item in obj:
+            results.extend(find_raw_values(item, keys))
+    return results
+
+
+def format_validity(data_obj):
+    date_keys = [
+        "expireDate", "expiresAt", "expiryDate", "validTill",
+        "endDate", "expirationDate", "expires_at", "expire_date"
+    ]
+    for raw_val in find_raw_values(data_obj, date_keys):
+        s = str(raw_val).strip()
+        if not s:
+            continue
+        for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d", "%d %b %Y", "%d-%m-%Y", "%Y/%m/%d"):
+            try:
+                dt = datetime.strptime(s[:19], fmt)
+                today_bd = datetime.now(timezone.utc).astimezone().date()
+                days_left = (dt.date() - today_bd).days
+                if days_left > 0:
+                    return f"{days_left}d left"
+                elif days_left == 0:
+                    return "Exp today"
+                return f"Exp {dt.strftime('%d %b')}"
+            except ValueError:
+                continue
+        return f"Exp {s[:10]}"
+
+    return None
+
+
 @app.route('/')
 def get_alaap_status():
     if not EMAIL or not PASSWORD:
@@ -120,38 +161,4 @@ def get_alaap_status():
             json=payload,
             headers=get_headers(token),
             timeout=15,
-            verify=False
-        )
-        bal_data = bal_res.json()
-
-        bdt_balance = 0.0
-        if isinstance(bal_data, (int, float)):
-            bdt_balance = float(bal_data)
-        else:
-            candidate_keys = [
-                "topUpBalance",
-                "topupBalance",
-                "top_up_balance",
-                "balance",
-                "amount",
-                "walletBalance",
-                "credit"
-            ]
-            for key in candidate_keys:
-                vals = find_values(bal_data, key)
-                if vals:
-                    bdt_balance = vals[0]
-                    break
-
-        status_text = f"{remaining_min:.2f} Min | {bdt_balance:.2f} BDT"
-        xml_output = f'<?xml version="1.0" encoding="utf-8"?><response><error>0</error><balanceString>{status_text}</balanceString></response>'
-        return Response(xml_output, mimetype='text/xml')
-
-    except Exception:
-        xml_err = '<?xml version="1.0" encoding="utf-8"?><response><error>1</error><balanceString>Error</balanceString></response>'
-        return Response(xml_err, mimetype='text/xml')
-
-
-if __name__ == '__main__':
-    port = int(os.environ.get("PORT", 5000))
-    app.run(host='0.0.0.0', port=port)
+            
